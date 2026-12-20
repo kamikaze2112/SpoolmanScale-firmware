@@ -14,7 +14,9 @@
 #include "ui/touch_feedback.h"
 
 // Set to 1 to enable touch coordinate debug output on Serial.
-#define TOUCH_DEBUG 0
+#define TOUCH_DEBUG 1
+#define TOUCH_CALIBRATE 0   // put near the top of display.cpp
+static uint16_t TOUCH_CAL[8] = { 3815, 3869, 3836, 307, 244, 3860, 185, 242 };
 
 // No TwoWire object for the touch bus. LovyanGFX owns it: the Touch_FT5x06
 // config below carries the port, both pins and the frequency, and bus_shared is
@@ -34,25 +36,25 @@ static constexpr uint32_t LCD_BUS_WRITE_HZ = 20000000;
 static void (*touch_activity_callback)() = nullptr;
 
 class LGFX : public lgfx::LGFX_Device {
-  lgfx::Panel_ST7796  _panel;
-  lgfx::Bus_Parallel8 _bus;
-  lgfx::Light_PWM     _light;
-  lgfx::Touch_FT5x06  _touch;
+lgfx::Panel_ST7796  _panel;
+lgfx::Bus_SPI       _bus;          // was Bus_Parallel8
+lgfx::Light_PWM     _light;
+lgfx::Touch_XPT2046 _touch;        // was Touch_FT5x06
 public:
   LGFX(void) {
     { auto cfg = _bus.config();
-      cfg.pin_wr=47; cfg.pin_rd=-1; cfg.pin_rs=0;
-      cfg.pin_d0=9;  cfg.pin_d1=46; cfg.pin_d2=3;
-      cfg.pin_d3=8;  cfg.pin_d4=18; cfg.pin_d5=17;
-      cfg.pin_d6=16; cfg.pin_d7=15;
-      cfg.freq_write=LCD_BUS_WRITE_HZ;
+      cfg.spi_host = SPI2_HOST; cfg.spi_mode = 0;
+      cfg.freq_write = 40000000; cfg.freq_read = 16000000;
+      cfg.spi_3wire = false; cfg.use_lock = true;
+      cfg.dma_channel = SPI_DMA_CH_AUTO;
+      cfg.pin_sclk = 18; cfg.pin_mosi = 17; cfg.pin_miso = 16; cfg.pin_dc = 4;
       _bus.config(cfg); _panel.setBus(&_bus); }
     { auto cfg = _panel.config();
-      cfg.pin_cs=-1; cfg.pin_rst=hw_pins::LCD_RESET; cfg.pin_busy=-1;
+      cfg.pin_cs=15; cfg.pin_rst=hw_pins::LCD_RESET; cfg.pin_busy=-1;
       cfg.memory_width=320; cfg.memory_height=480;
       cfg.panel_width=320;  cfg.panel_height=480;
-      cfg.invert=true; cfg.rgb_order=false;
-      _panel.config(cfg); }
+      cfg.invert=false; cfg.rgb_order=false;
+       cfg.readable = true; _panel.config(cfg); }
     { auto cfg = _light.config();
       // invert stays false: GPIO45 drives the WT32-SC01 Plus backlight
       // active-high, so duty 255 is full output. Flipping this to true does
@@ -63,10 +65,11 @@ public:
       cfg.freq=44100; cfg.pwm_channel=BL_PWM_CHANNEL;
       _light.config(cfg); _panel.setLight(&_light); }
     { auto cfg = _touch.config();
-      cfg.x_min=0; cfg.x_max=319; cfg.y_min=0; cfg.y_max=479;
-      cfg.pin_int=hw_pins::TOUCH_INT; cfg.bus_shared=false; cfg.offset_rotation=0;
-      cfg.i2c_port=0; cfg.i2c_addr=0x38;
-      cfg.pin_sda=hw_pins::TOUCH_SDA; cfg.pin_scl=hw_pins::TOUCH_SCL; cfg.freq=400000;
+      cfg.x_min = 300; cfg.x_max = 3900;
+      cfg.y_min = 200; cfg.y_max = 3700;
+      cfg.pin_int = -1; cfg.bus_shared = false; cfg.offset_rotation = 4;
+      cfg.spi_host = SPI3_HOST; cfg.freq = 1000000;
+      cfg.pin_sclk = 1; cfg.pin_mosi = 2; cfg.pin_miso = 42; cfg.pin_cs = 21;
       _touch.config(cfg); _panel.setTouch(&_touch); }
     setPanel(&_panel);
   }
@@ -253,12 +256,32 @@ bool displayHardwareBegin(void (*touch_activity_cb)()) {
   rtc_gpio_deinit((gpio_num_t)hw_pins::TOUCH_INT);
 
   tft.init();  // brings up the touch I2C bus as configured in LGFX::_touch
-  tft.setRotation(1);
+  tft.setRotation(3);
   // Full output until displayPowerInit() applies the user's saved level. This
   // used to be a hardcoded 204, which meant every device ran the panel at 80%
   // while the settings slider sat at its 255 default and reported full
   // brightness -- the panel looked dim "at maximum" and dragging the slider to
   // a value it already held fired no LV_EVENT_VALUE_CHANGED to correct it.
+
+  #if TOUCH_CALIBRATE
+    uint16_t cal[8];
+    tft.calibrateTouch(cal, TFT_WHITE, TFT_BLACK, 15);
+    tft.fillScreen(TFT_BLACK);
+    tft.setTextColor(TFT_WHITE, TFT_BLACK);
+    tft.setTextSize(2);
+    char l1[48], l2[48];
+    snprintf(l1, sizeof l1, "{%u,%u,%u,%u,", cal[0], cal[1], cal[2], cal[3]);
+    snprintf(l2, sizeof l2, "%u,%u,%u,%u}", cal[4], cal[5], cal[6], cal[7]);
+    tft.setCursor(10, 100); tft.print(l1);
+    tft.setCursor(10, 140); tft.print(l2);
+    for (int i = 0; i < 60; i++) {
+      Serial.printf("TOUCH_CAL %s%s\n", l1, l2);
+      delay(1000);
+    }
+  #else
+    tft.setTouchCalibrate(TOUCH_CAL);
+  #endif
+
   tft.setBrightness(BRIGHT_NORMAL_DEFAULT);
   tft.fillScreen(TFT_BLACK);
 
