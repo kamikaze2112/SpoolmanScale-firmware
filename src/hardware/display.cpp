@@ -69,7 +69,7 @@ public:
       cfg.y_min = 200; cfg.y_max = 3700;
       cfg.pin_int = -1; cfg.bus_shared = false; cfg.offset_rotation = 4;
       cfg.spi_host = SPI3_HOST; cfg.freq = 1000000;
-      cfg.pin_sclk = 1; cfg.pin_mosi = 2; cfg.pin_miso = 42; cfg.pin_cs = 21;
+      cfg.pin_sclk = 1; cfg.pin_mosi = 2; cfg.pin_miso = 42; cfg.pin_cs = 8;
       _touch.config(cfg); _panel.setTouch(&_touch); }
     setPanel(&_panel);
   }

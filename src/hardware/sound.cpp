@@ -53,6 +53,9 @@ static void driveClockPinsLow() {
 }
 
 void soundParkClockPins() {
+#ifdef NO_SOUND
+  return;   // GPIO35-37 are octal PSRAM lines on the N16R8
+#endif
   driveClockPinsLow();
   logSD("Sound: GPIO35, GPIO36 and GPIO37 driven low until the first tone");
 }
@@ -227,6 +230,9 @@ static bool i2sStart() {
 }
 
 void soundPrepareDeepSleep() {
+#ifdef NO_SOUND
+  return;
+#endif
   s_asleep = true;
   if (s_tx) i2s_channel_disable(s_tx);
   driveClockPinsLow();
@@ -299,6 +305,9 @@ static void soundTask(void *) {
 }
 
 static bool ensureStarted() {
+#ifdef NO_SOUND
+  return false;
+#endif
   static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
   static bool starting = false;
   if (s_queue) return true;
